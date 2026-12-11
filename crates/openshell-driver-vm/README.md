@@ -53,113 +53,45 @@ The supervisor owns gateway credentials, admitted policy, provider resolution, m
 
 VM-specific RFC 0012 code under `src/isolation/` only chooses the vsock transport and binds immutable VM generation and image claims into the protected guest config and host descriptor. Lifecycle, authentication, process control, binary identity, forwarding, and streaming come from `openshell-isolation-interface` and `openshell-sandbox`.
 
-## Quick start (recommended)
+## Quick start
+
+The gateway for this driver is `openshelld` (the `openshell-desktop` crate), which links the VM
+driver in. Stage the runtime, build `openshelld` with it embedded, and run it with the VM driver:
 
 ```shell
-mise run gateway:vm
-```
-
-First run takes a few minutes while `mise run vm:setup` stages libkrun/libkrunfw/umoci and `mise run vm:supervisor` builds the portable Linux guest sandbox plus its small static guest-init helper. The development task also builds the native host supervisor. Subsequent runs are cached.
-
-By default `mise run gateway:vm`:
-
-- Listens on plaintext HTTP at `127.0.0.1:18081`.
-- Uses `nvcr.io/nvidia/base/ubuntu:24.04` as the sandbox and bootstrap image.
-- Configures the gateway installation name as `vm-dev` and registers the same
-  name with the CLI by writing
-  `~/.config/openshell/gateways/vm-dev/metadata.json`. It does not modify the
-  workspace `.env`.
-- Persists the gateway SQLite DB under `.cache/gateway-vm/gateway.db`.
-- Places the VM driver state (per-sandbox `overlay.ext4`, image cache, and the private `run/` socket directories) under `/tmp/openshell-vm-driver-$USER-vm-dev/` so the AF_UNIX socket path stays under macOS `SUN_LEN`.
-- Writes `.cache/gateway-vm/gateway.toml` with `[openshell.gateway].driver_dir = "$PWD/target/debug"` so the freshly built `openshell-driver-vm` is used instead of an older installed copy from `~/.local/libexec/openshell`, `/usr/libexec/openshell`, or `/usr/local/libexec`.
-- Enables OTLP trace export, OCSF log export, and the agent trace relay only when `OPENSHELL_DEV_OTLP_ENDPOINT` names a collector, for example `http://127.0.0.1:4317`. Otherwise, it omits the OTLP configuration.
-
-For GPU passthrough (VFIO), pass `-- --gpu` and run with root privileges:
-
-```shell
-sudo -E env "PATH=$PATH" mise run gateway:vm -- --gpu
-```
-
-GPU passthrough uses VFIO and requires host support for IOMMU, root privileges
-for bind/unbind operations, and a compatible sandbox image. The public GPU
-overview lives in the repository `README.md`.
-
-Point the CLI at the gateway with one of:
-
-```shell
-openshell --gateway vm-dev status
-openshell gateway select vm-dev    # then plain `openshell <command>`
-```
-
-Override defaults via environment:
-
-```shell
-# custom port (fails fast if in use)
-OPENSHELL_SERVER_PORT=18091 mise run gateway:vm
-
-# custom gateway installation/CLI name + namespace
-OPENSHELL_VM_GATEWAY_NAME=vm-feature-a \
-OPENSHELL_SANDBOX_NAMESPACE=vm-feature-a \
-mise run gateway:vm
-
-# custom sandbox image
-OPENSHELL_SANDBOX_IMAGE=ghcr.io/example/sandbox:latest mise run gateway:vm
-
-# custom bootstrap image for the VM runtime used to prepare/boot target images
-OPENSHELL_VM_BOOTSTRAP_IMAGE=ghcr.io/example/bootstrap:latest mise run gateway:vm
-```
-
-Teardown:
-
-```shell
-rm -rf /tmp/openshell-vm-driver-$USER-vm-dev .cache/gateway-vm
-rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/openshell/gateways/vm-dev"
-```
-
-## Manual equivalent
-
-If you want to drive the launch yourself instead of using `mise run gateway:vm` (i.e. `tasks/scripts/gateway-vm.sh`):
-
-```shell
-# 1. Stage runtime artifacts + guest sandbox into target/vm-runtime-compressed/
+# 1. Stage the runtime artifacts and the guest sandbox into target/vm-runtime-compressed/.
+#    vm:supervisor builds from a checkout of OpenShell at the commit this repository pins
+#    (`mise run openshell:rev`).
+export OPENSHELL_DIR=/path/to/openshell
 mise run vm:setup
 mise run vm:supervisor          # builds the Linux guest sandbox and static guest-init helper
 
-# 2. Build gateway, native host supervisor, and driver
+# 2. Build openshelld with the runtime embedded
 OPENSHELL_VM_RUNTIME_COMPRESSED_DIR=$PWD/target/vm-runtime-compressed \
-  cargo build -p openshell-gateway -p openshell-supervisor -p openshell-driver-vm
+  cargo build -p openshell-desktop
 
-# 3. macOS only: codesign the driver for Hypervisor.framework
+# 3. macOS only: codesign for Hypervisor.framework
 codesign \
   --entitlements crates/openshell-driver-vm/entitlements.plist \
-  --force -s - target/debug/openshell-driver-vm
+  --force -s - target/debug/openshelld
 
-# 4. Start the gateway with the VM driver
-mkdir -p /tmp/openshell-vm-driver-$USER-vm-dev .cache/gateway-vm
-cat > .cache/gateway-vm/gateway.toml <<EOF
+# 4. Run it with the VM driver
+mkdir -p ~/.config/openshell/gateway.d
+cat > ~/.config/openshell/gateway.d/90-vm.toml <<EOF
 [openshell]
 version = 2
 
-[openshell.gateway]
-compute_driver = "vm"
-disable_tls = true
-
 [openshell.drivers.vm]
 default_image = "<compatible-image>"
-grpc_endpoint = "http://127.0.0.1:18081"
-driver_dir = "$PWD/target/debug"
-state_dir = "/tmp/openshell-vm-driver-$USER-vm-dev"
+state_dir = "/tmp/openshell-vm-driver-$USER"
 EOF
-
-target/debug/openshell-gateway \
-  --config .cache/gateway-vm/gateway.toml \
-  --compute-driver vm \
-  --disable-tls \
-  --db-url "sqlite:.cache/gateway-vm/gateway.db?mode=rwc" \
-  --port 18081
+OPENSHELL_COMPUTE_DRIVER=vm OPENSHELL_SERVER_PORT=18081 target/debug/openshelld
 ```
 
-The gateway resolves `openshell-driver-vm` in this order: `driver_dir` from `[openshell.gateway]` (the deprecated `[openshell.drivers.vm].driver_dir` is used only when that is unset), conventional install locations (`~/.local/libexec/openshell`, `/usr/libexec/openshell`, `/usr/local/libexec/openshell`, `/usr/local/libexec`), then a sibling of the gateway binary.
+`openshelld` generates its own mutual-TLS and JWT material on a fresh machine and installs the
+client bundle the CLI discovers. Keep the state directory short so the AF_UNIX socket path stays
+under macOS `SUN_LEN`. Without `OPENSHELL_VM_RUNTIME_COMPRESSED_DIR` the driver builds with empty
+stubs (cargo prints a warning), and creating a sandbox then fails with a "not embedded" error.
 
 ## Gateway And Driver Configuration
 
@@ -192,7 +124,7 @@ See [`openshell-gateway --help`](../openshell-server/src/cli.rs) for the gateway
 
 ## Verifying the gateway
 
-The gateway is auto-registered by `mise run gateway:vm`. In another terminal:
+With `openshelld` running, register it with the CLI (`openshell gateway add https://127.0.0.1:18081 --local --name vm-dev`). In another terminal:
 
 ```shell
 ./scripts/bin/openshell status
@@ -282,7 +214,7 @@ Raise log verbosity for both processes:
 
 ```shell
 RUST_LOG=openshell_server=debug,openshell_driver_vm=debug \
-  mise run gateway:vm
+  OPENSHELL_COMPUTE_DRIVER=vm target/debug/openshelld
 ```
 
 The VM guest's serial console is appended to `<state-dir>/<sandbox-id>/console.log`. Sandbox IDs must match `[A-Za-z0-9._-]{1,128}` before the driver uses them in host paths. The gateway-owned compute-driver socket lives at `<state-dir>/run/<random>/driver.sock`; each launch gets its own directory under `run/`, created with owner-only permissions and removed with the driver's handle. On clean shutdown, the gateway finishes its work through the driver, releases it with the launch protocol's `Shutdown` call, and waits up to ten seconds for it to flush telemetry and exit. It then falls back to `SIGTERM`, waits five seconds, force-kills the driver if necessary, and removes the socket. A stop signal that reaches the driver from elsewhere, such as a service manager signalling every process of the gateway's unit, is deferred until the gateway releases the driver, the gateway exits, or 30 seconds pass. UDS clients must match the driver UID and provide the expected gateway process PID by default. Standalone same-UID UDS mode requires the explicit `--allow-same-uid-peer` development flag. TCP mode is disabled by default because it is unauthenticated; use `--allow-unauthenticated-tcp --bind-address 127.0.0.1:50061` only for local development.
