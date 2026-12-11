@@ -89,6 +89,7 @@ defaults-without-telemetry = [
 ]
 
 [dev-dependencies]
+base64 = { workspace = true }
 openshell-otel-test-support = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 temp-env = "0.3"
