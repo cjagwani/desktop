@@ -23,6 +23,6 @@ harness = false
 
 [dependencies]
 base64 = "0.22"
-container-engine-support = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2" }
-openshell-testkit = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2" }
+container-engine-support = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-testkit = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
 serde_json = "1"

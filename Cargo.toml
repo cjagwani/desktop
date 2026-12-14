@@ -16,17 +16,26 @@ repository = "https://github.com/NVIDIA/OpenShell"
 # OpenShell platform crates, pinned to one commit of ai-openshell/openshell: the main commit that merged PR 5695.
 # It has the driver launch protocol and SDK (PR 5914), which the drivers here build on, and the
 # openshell-container-runtime crate (PR 6023).
-openshell-core = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2", default-features = false }
-openshell-isolation-interface = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2" }
-openshell-sandbox-backend = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2" }
-openshell-otel = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2" }
-openshell-driver-sdk = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2" }
-openshell-driver-launch = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2" }
-openshell-otel-test-support = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2" }
-openshell-policy = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2" }
-openshell-vfio = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2" }
-openshell-crypto = { git = "https://github.com/ai-openshell/openshell", rev = "0dea4399952ec6969877d1b3d5136a802c9312b2", default-features = false, features = ["aws-lc"] }
+openshell-core = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224", default-features = false }
+openshell-isolation-interface = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-sandbox-backend = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-otel = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-driver-sdk = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-driver-launch = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-otel-test-support = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-policy = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-vfio = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-crypto = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224", default-features = false, features = ["aws-lc"] }
+openshell-bootstrap = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-ocsf = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
+openshell-server = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224", default-features = false }
+openshell-supervisor = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224", default-features = false }
+openshell-supervisor-network = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224", default-features = false }
+openshell-supervisor-process = { git = "https://github.com/ai-openshell/openshell", rev = "fae1812d78d88e9d92a51b32d21c481321283224" }
 openshell-container-runtime = { path = "crates/openshell-container-runtime" }
+openshell-driver-docker = { path = "crates/openshell-driver-docker" }
+openshell-driver-podman = { path = "crates/openshell-driver-podman" }
+openshell-driver-vm = { path = "crates/openshell-driver-vm" }
 
 tokio = { version = "1.53.3", features = ["full"] }
 tonic = "0.14"
@@ -79,6 +88,7 @@ missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 significant_drop_tightening = "allow"
 missing_const_for_fn = "allow"
+assert_is_empty = "allow"
 too_many_lines = "allow"
 needless_pass_by_value = "allow"
 ref_option = "allow"
