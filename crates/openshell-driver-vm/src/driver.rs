@@ -2113,11 +2113,9 @@ impl VmDriver {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let is_privileged = sandbox.spec.as_ref().is_some_and(|spec| spec.privileged);
-        let sandbox_tls = if is_privileged {
-            privileged_guest_boundary_tls_paths(&boundary_generation)
-        } else {
-            guest_boundary_tls_paths(&boundary_generation)
-        };
+        // All desktop VMs boot on the sealed BPF LSM runtime and stage boundary
+        // TLS material into runtime-private `/run/openshell/bootstrap`.
+        let sandbox_tls = privileged_guest_boundary_tls_paths(&boundary_generation);
         let provisioning = VmBoundarySpec {
             boundary_id: sandbox.id.clone(),
             generation: launch_authentication

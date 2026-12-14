@@ -87,10 +87,10 @@ impl VmBoundarySpec {
         if self.gpu_requested {
             resource_claims.insert(GPU_RESOURCE_CLAIM.to_string(), "true".to_string());
         }
-        if self.privileged {
-            openshell_sandbox_backend::privileged::PrivilegedGuestProfile::vm_bpf_lsm()
-                .insert_claim(&mut resource_claims)?;
-        }
+        openshell_sandbox_backend::privileged::PrivilegedGuestProfile::vm_bpf_lsm_for(
+            self.privileged,
+        )
+        .insert_claim(&mut resource_claims)?;
         let provisioning_evidence = VmOuterFenceEvidence {
             generation: &self.generation,
             network_device_count: 0,
@@ -178,11 +178,13 @@ mod tests {
     #[test]
     fn provisioning_binds_identical_resource_claims() {
         for gpu_requested in [false, true] {
-            assert_provisioning_claims(gpu_requested);
+            for privileged in [false, true] {
+                assert_provisioning_claims(gpu_requested, privileged);
+            }
         }
     }
 
-    fn assert_provisioning_claims(gpu_requested: bool) {
+    fn assert_provisioning_claims(gpu_requested: bool, privileged: bool) {
         let session_id = openshell_core::SandboxSessionId::new();
         let material = generate_sandbox_tls_material(session_id).unwrap();
         let provisioned = VmBoundarySpec {
@@ -206,15 +208,15 @@ mod tests {
                 trust_anchor_pem: material.trust_anchor_pem,
             },
             sandbox_tls: SandboxTlsServerConfig {
-                certificate_chain_path: "/.openshell/state/sandbox.crt".into(),
-                private_key_path: "/.openshell/state/sandbox.key".into(),
+                certificate_chain_path: "/run/openshell/bootstrap/sandbox.crt".into(),
+                private_key_path: "/run/openshell/bootstrap/sandbox.key".into(),
             },
             control_port: 5500,
             agent_uid: 1000,
             agent_gid: 1000,
             child_env: HashMap::new(),
             gpu_requested,
-            privileged: false,
+            privileged,
         }
         .provision()
         .unwrap();
@@ -223,6 +225,12 @@ mod tests {
             provisioned.boundary_config.resource_claims,
             provisioned.runtime_descriptor.resource_claims
         );
+        let profile = provisioned
+            .boundary_config
+            .privileged_profile()
+            .unwrap()
+            .expect("all desktop VMs carry a sealed BPF LSM profile claim");
+        assert_eq!(profile.root_workload, privileged);
         assert_eq!(
             provisioned
                 .runtime_descriptor
