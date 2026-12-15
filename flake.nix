@@ -99,7 +99,6 @@
           };
         };
         tmachine = import ./tests/tmachine {
-          pkgs = openshell.inputs.nixpkgs.legacyPackages.${system};
           tmachine = openshell.lib.${system}.tmachine;
           inherit rustToolchain toolchains;
         };

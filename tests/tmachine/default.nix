@@ -9,10 +9,8 @@
 #
 # Every environment here is one OpenShell also defines, built the same way, so
 # its derivation is OpenShell's and its pieces come from OpenShell's Cachix.
-# `pkgs` must therefore be OpenShell's nixpkgs, which the features build
-# their layers with.
+# The features therefore build with OpenShell's nixpkgs (`tmachine.pkgs`).
 {
-  pkgs,
   tmachine,
   # For the `openshell-test-runner build` that builds the driver suites'
   # bundles: this repository's Rust toolchain and cross toolchains.
@@ -21,8 +19,13 @@
 }:
 
 let
+  inherit (tmachine)
+    pkgs
+    bases
+    tmachineLib
+    mkEnvironment
+    ;
   inherit (pkgs) lib;
-  inherit (tmachine) bases tmachineLib mkEnvironment;
 
   dockerBases = [ "ubuntu-docker-rootful" ];
   podmanBases = [
@@ -33,9 +36,11 @@ let
   # A feature is features/<name>.nix, or features/<name>/default.nix when it
   # keeps files beside it. Each is a function of
   # { pkgs, tmachineLib, dockerBases, podmanBases, ... } returning the bases
-  # it supports and `layers = base: [ ... ]`, as in OpenShell.
-  features = {
-    additional-ca = import ./features/additional-ca {
+  # it supports and `layers = base: [ ... ]`, as in OpenShell. Copied from
+  # OpenShell's tests/tmachine/features unchanged.
+  feature =
+    path:
+    import path {
       inherit
         pkgs
         tmachineLib
@@ -43,46 +48,10 @@ let
         podmanBases
         ;
     };
+  features = {
+    additional-ca = feature ./features/additional-ca;
+    podman-userns = feature ./features/podman-userns;
   };
-
-  # <podman base>-userns-{default,auto,keep-id,private} configure the Podman
-  # gateway's user-namespace mode, for the Podman driver suite, and the
-  # additional destination CA whose delivery it checks in each mode. Built as
-  # OpenShell's config.nix builds them.
-  podmanUsernsSettings = {
-    default = null;
-    auto = ''
-      [openshell.drivers.podman]
-      userns = "auto"
-    '';
-    keep-id = ''
-      [openshell.drivers.podman]
-      userns = "keep-id"
-    '';
-    private = ''
-      [openshell.drivers.podman]
-      userns = "private"
-      uidmap = ["0:0:1", "1:1:65535"]
-      gidmap = ["0:0:1", "1:1:65535"]
-    '';
-  };
-  podmanUsernsLayer =
-    mode:
-    let
-      settings = podmanUsernsSettings.${mode};
-    in
-    tmachineLib.mkLayer {
-      name = "feature-podman-userns-${mode}";
-      spec = {
-        files =
-          lib.optional (settings != null) (tmachineLib.gatewayOverrideFile "podman-userns" settings)
-          ++ [
-            (tmachineLib.testEnvFile "podman-userns" {
-              OPENSHELL_TEST_PODMAN_USERNS = mode;
-            })
-          ];
-      };
-    };
 
   environment =
     name: baseName: layers:
@@ -98,18 +67,23 @@ let
   # <base>-<feature>, for each base the feature supports and a matrix row
   # uses.
   featureEnvironments = [
-    (environment "ubuntu-docker-rootful-additional-ca" "ubuntu-docker-rootful" features.additional-ca.layers)
+    (environment "ubuntu-docker-rootful-additional-ca" "ubuntu-docker-rootful"
+      features.additional-ca.layers
+    )
   ];
 
+  # <podman base>-userns-{default,auto,keep-id,private} configure the Podman
+  # gateway's user-namespace mode, for the Podman driver suite, and the
+  # additional destination CA whose delivery it checks in each mode.
   podmanUsernsEnvironments = lib.concatMap (
     baseName:
     map (
       mode:
       environment "${baseName}-userns-${mode}" baseName (
-        base: [ (podmanUsernsLayer mode) ] ++ features.additional-ca.layers base
+        base: features.podman-userns.layersFor mode base ++ features.additional-ca.layers base
       )
-    ) (builtins.attrNames podmanUsernsSettings)
-  ) podmanBases;
+    ) features.podman-userns.modes
+  ) features.podman-userns.modeBases;
 
   machines = tmachine.mkTmachine {
     environments = baseEnvironments ++ featureEnvironments ++ podmanUsernsEnvironments;
@@ -126,9 +100,7 @@ in
   # toolchains.
   testRunner = machines.mkTestRunner {
     runtimeInputs = [ rustToolchain ];
-    runtimeEnv = lib.foldl' (env: toolchain: env // toolchain.env) { } (
-      builtins.attrValues toolchains
-    );
+    runtimeEnv = lib.foldl' (env: toolchain: env // toolchain.env) { } (builtins.attrValues toolchains);
   };
   # Without the toolchains, for runs given `--bundle` or `--program`.
   testRunnerPrebuilt = machines.testRunner;
