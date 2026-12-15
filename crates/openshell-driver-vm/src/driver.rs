@@ -207,7 +207,9 @@ const GUEST_SSH_SOCKET_PATH: &str = openshell_core::container_paths::SSH_SOCKET_
 const GUEST_TLS_CA_PATH: &str = openshell_core::container_paths::VM_GUEST_TLS_CA_PATH;
 #[allow(dead_code)]
 const GUEST_SANDBOX_TOKEN_PATH: &str = openshell_core::container_paths::VM_GUEST_SANDBOX_TOKEN_PATH;
-const GUEST_INIT_DROPIN_DIR: &str = openshell_core::container_paths::VM_GUEST_INIT_DROPIN_DIR;
+/// Overlay-disk path (outside `/upper`) where driver-staged guest init
+/// drop-ins are stored so the workload cannot read or modify them.
+const OVERLAY_CONFIG_INIT_DROPIN_DIR: &str = "/config/init.d";
 const GUEST_BOUNDARY_CONFIG_DIR: &str = "/.openshell/state";
 const GUEST_BOUNDARY_CONFIG_ENV: &str = "OPENSHELL_VM_SANDBOX_BOOTSTRAP";
 const HOST_AUTH_BUNDLE_FILE: &str = "supervisor-auth.json";
@@ -228,15 +230,13 @@ const DRIVER_ADMITTED_BACKEND: &str = openshell_sandbox_backend::BACKEND_NAME;
 const HOST_SUPERVISOR_BINARY: &str = "host-runtime/openshell-supervisor";
 const VM_CONTROL_SOCKET: &str = "control.sock";
 const VM_CONTROL_PORT: u32 = 5500;
-/// Guest path of the driver-authored manifest enumerating which
-/// `init.d` drop-ins the guest init script is allowed to execute.
+/// Overlay-disk path (outside `/upper`) of the driver-authored manifest
+/// enumerating which `init.d` drop-ins `vm-init` is allowed to execute.
 ///
-/// The guest runs *only* the entries listed here (fail-closed): anything
-/// else found under `init.d` — e.g. files baked into a user-controlled
-/// guest image — is ignored. The driver writes this file into the overlay
-/// upperdir on every launch, so the image cannot forge or shadow it.
-const GUEST_INIT_DROPIN_MANIFEST: &str =
-    openshell_core::container_paths::VM_GUEST_INIT_DROPIN_MANIFEST;
+/// The guest runs *only* the entries listed here from `/overlay/config`
+/// (fail-closed): anything inside the workload overlay or guest image is
+/// never consulted.
+const OVERLAY_CONFIG_INIT_DROPIN_MANIFEST: &str = "/config/init.d.manifest";
 const IMAGE_CACHE_ROOT_DIR: &str = "images";
 const IMAGE_CACHE_ROOTFS_IMAGE: &str = "rootfs.ext4";
 const OVERLAY_TEMPLATE_CACHE_DIR: &str = "overlay-templates";
@@ -1635,6 +1635,13 @@ impl VmDriver {
             sandbox,
         )?;
         validate_vm_sandbox(sandbox, self.config.gpu_enabled)?;
+        if sandbox.spec.as_ref().is_some_and(|spec| spec.privileged)
+            && sandbox_requests_gpu(sandbox)
+        {
+            return Err(Status::failed_precondition(
+                "privileged VM sandboxes are not yet supported with GPU/VFIO passthrough; a qualified BPF LSM + BTF GPU kernel is required",
+            ));
+        }
         let driver_config =
             VmSandboxDriverConfig::from_sandbox(sandbox).map_err(Status::invalid_argument)?;
         validate_vm_driver_mounts(
@@ -2041,16 +2048,28 @@ impl VmDriver {
             return Err(err);
         }
 
-        if let Err(err) = Self::validate_launch_plan_backend(is_gpu, &plan).and_then(|()| {
-            // Cannot fail today: `validate_sandbox` already ran and non-GPU
-            // QEMU is blocked above. Keeps virtiofs mounts off QEMU once that
-            // guard is lifted.
-            validate_vm_driver_mounts(
-                &driver_config.mounts,
-                &self.config,
-                plan.backend == VmBackend::Qemu,
-            )
-        }) {
+        let is_privileged = sandbox.spec.as_ref().is_some_and(|spec| spec.privileged);
+        if let Err(err) = Self::validate_launch_plan_backend(is_gpu, is_privileged, &plan)
+            .and_then(|()| {
+                // Cannot fail today: `validate_sandbox` already ran and non-GPU
+                // QEMU is blocked above. Keeps virtiofs mounts off QEMU once that
+                // guard is lifted.
+                validate_vm_driver_mounts(
+                    &driver_config.mounts,
+                    &self.config,
+                    plan.backend == VmBackend::Qemu,
+                )
+            })
+            .and_then(|()| {
+                if is_privileged && plan.backend == VmBackend::Libkrun {
+                    crate::runtime::configured_runtime_dir()
+                        .and_then(|dir| crate::runtime::validate_privileged_runtime_dir(&dir))
+                        .map_err(Status::failed_precondition)
+                } else {
+                    Ok(())
+                }
+            })
+        {
             self.lifecycle_extensions
                 .after_launch_failed(
                     &sandbox,
@@ -3098,7 +3117,16 @@ impl VmDriver {
     }
 
     #[allow(clippy::result_large_err)]
-    fn validate_launch_plan_backend(is_gpu: bool, plan: &LaunchPlan) -> Result<(), Status> {
+    fn validate_launch_plan_backend(
+        is_gpu: bool,
+        is_privileged: bool,
+        plan: &LaunchPlan,
+    ) -> Result<(), Status> {
+        if is_privileged && plan.backend == VmBackend::Qemu {
+            return Err(Status::failed_precondition(
+                "privileged VM sandboxes are not yet supported on the QEMU/GPU backend; a qualified BPF LSM + BTF GPU kernel is required",
+            ));
+        }
         // NOTE: this guard exists because the non-GPU QEMU launch path
         // (PCI device transport, VFIO root port wiring) has not landed
         // yet. Until then, even though the resolver will happily promote
@@ -7766,14 +7794,14 @@ fn inject_guest_init_dropins(
     // required (the runner skips anything that is not `-x`) and is the
     // contract drop-in authors should rely on.
     for dropin in dropins {
-        let guest_path = overlay_upper_path(&format!("{GUEST_INIT_DROPIN_DIR}/{}", dropin.name));
-        write_rootfs_image_file(overlay_disk, &guest_path, &dropin.contents).map_err(|err| {
+        let config_path = format!("{OVERLAY_CONFIG_INIT_DROPIN_DIR}/{}", dropin.name);
+        write_rootfs_image_file(overlay_disk, &config_path, &dropin.contents).map_err(|err| {
             Status::internal(format!(
                 "write VM guest init drop-in '{}' failed: {err}",
                 dropin.name
             ))
         })?;
-        set_rootfs_image_file_mode(overlay_disk, &guest_path, 0o755).map_err(|err| {
+        set_rootfs_image_file_mode(overlay_disk, &config_path, 0o755).map_err(|err| {
             Status::internal(format!(
                 "set VM guest init drop-in '{}' executable failed: {err}",
                 dropin.name
@@ -7856,14 +7884,14 @@ fn write_guest_init_dropin_manifest(
     overlay_disk: &Path,
     dropins: &[GuestInitDropin],
 ) -> Result<(), Status> {
-    let guest_path = overlay_upper_path(GUEST_INIT_DROPIN_MANIFEST);
+    let config_path = OVERLAY_CONFIG_INIT_DROPIN_MANIFEST;
     let contents = render_guest_init_dropin_manifest(dropins);
-    write_rootfs_image_file(overlay_disk, &guest_path, &contents).map_err(|err| {
+    write_rootfs_image_file(overlay_disk, config_path, &contents).map_err(|err| {
         Status::internal(format!(
             "write VM guest init drop-in manifest failed: {err}"
         ))
     })?;
-    set_rootfs_image_file_mode(overlay_disk, &guest_path, 0o644).map_err(|err| {
+    set_rootfs_image_file_mode(overlay_disk, config_path, 0o644).map_err(|err| {
         Status::internal(format!(
             "set VM guest init drop-in manifest mode failed: {err}"
         ))
@@ -13975,7 +14003,7 @@ while :; do sleep 0.05; done"#,
             env: Vec::new(),
         };
 
-        let err = VmDriver::validate_launch_plan_backend(false, &plan)
+        let err = VmDriver::validate_launch_plan_backend(false, false, &plan)
             .expect_err("external kernels require a compatible backend");
         assert_eq!(err.code(), Code::FailedPrecondition);
         assert!(err.message().contains("external kernel images"));
@@ -13986,7 +14014,12 @@ while :; do sleep 0.05; done"#,
         std::fs::write(&kernel, b"kernel").unwrap();
         plan.backend = VmBackend::Qemu;
         plan.kernel_image = Some(kernel);
-        VmDriver::validate_launch_plan_backend(true, &plan).expect("existing kernel is accepted");
+        VmDriver::validate_launch_plan_backend(true, false, &plan)
+            .expect("existing kernel is accepted");
+        let priv_err = VmDriver::validate_launch_plan_backend(true, true, &plan)
+            .expect_err("privileged mode on QEMU/GPU must be rejected");
+        assert_eq!(priv_err.code(), Code::FailedPrecondition);
+        assert!(priv_err.message().contains("BPF LSM"));
         let _ = std::fs::remove_dir_all(base);
     }
 

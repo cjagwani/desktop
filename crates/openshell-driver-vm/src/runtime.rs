@@ -232,11 +232,7 @@ fn write_guest_env_file(overlay_disk: &Path, env_vars: &[String]) -> Result<(), 
             let _ = writeln!(content, "export {key}=\"{}\"", shell_escape(value));
         }
     }
-    rootfs::write_rootfs_image_file(
-        overlay_disk,
-        "/upper/srv/openshell-env.sh",
-        content.as_bytes(),
-    )
+    rootfs::write_rootfs_image_file(overlay_disk, "/config/openshell-env.sh", content.as_bytes())
 }
 
 fn qemu_guest_env_vars(config: &VmLaunchConfig) -> Vec<String> {
@@ -334,6 +330,13 @@ fn run_libkrun_vm(config: &VmLaunchConfig) -> Result<(), String> {
 
     let runtime_dir = configured_runtime_dir()?;
     validate_runtime_dir(&runtime_dir)?;
+    if config
+        .env
+        .iter()
+        .any(|entry| entry == "OPENSHELL_VM_PRIVILEGED=1")
+    {
+        validate_privileged_runtime_dir(&runtime_dir)?;
+    }
     configure_runtime_loader_env(&runtime_dir)?;
     raise_nofile_limit();
 
@@ -434,6 +437,11 @@ pub fn validate_runtime_dir(dir: &Path) -> Result<(), String> {
     }
 
     embedded_runtime::validate_runtime_dir(dir)
+}
+
+pub fn validate_privileged_runtime_dir(dir: &Path) -> Result<(), String> {
+    validate_runtime_dir(dir)?;
+    embedded_runtime::validate_privileged_firmware(dir)
 }
 
 pub fn configured_runtime_dir() -> Result<PathBuf, String> {
