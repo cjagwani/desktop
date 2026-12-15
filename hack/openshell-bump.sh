@@ -9,8 +9,9 @@
 # In the current checkout: checks with ORAS that ghcr.io/ai-openshell/openshell/test-inputs:<sha>
 # exists (read with GHCR_TOKEN, or else the `gh` login's token; either needs read:packages), sets
 # the `rev` of every OpenShell git dependency in every tracked Cargo.toml, lets Cargo re-resolve each
-# workspace with a Cargo.lock (only the changed git source moves), and checks the result with
-# openshell-rev.sh. Commits nothing.
+# workspace with a Cargo.lock (only the changed git source moves), moves the flake's openshell
+# input in flake.nix and re-locks it with `nix flake lock` (only that input moves), and checks the
+# result with openshell-rev.sh. Commits nothing.
 #
 # Exit status: 0 done, or the pin is <sha> already; 2 usage; 3 no bundle for <sha>; 4 the token
 # can't read the bundle; 1 any other failure.
@@ -25,8 +26,8 @@ fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$(git rev-parse --show-toplevel)"
 
-if [ -n "$(git status --porcelain -- '*Cargo.toml' '*Cargo.lock')" ]; then
-  echo "error: Cargo.toml or Cargo.lock files have uncommitted changes" >&2
+if [ -n "$(git status --porcelain -- '*Cargo.toml' '*Cargo.lock' flake.nix flake.lock)" ]; then
+  echo "error: Cargo.toml, Cargo.lock or flake files have uncommitted changes" >&2
   exit 1
 fi
 
@@ -70,6 +71,14 @@ done
 git ls-files '*Cargo.lock' | while IFS= read -r lock; do
   cargo metadata --quiet --format-version 1 --manifest-path "$(dirname "$lock")/Cargo.toml" >/dev/null
 done
+
+if git ls-files --error-unmatch flake.nix >/dev/null 2>&1 &&
+  grep -qE '^[[:space:]]*(inputs\.)?openshell\.url[[:space:]]*=' flake.nix; then
+  sed -i.bak -E "/^[[:space:]]*(inputs\.)?openshell\.url/s|github:ai-openshell/openshell/$old\"|github:ai-openshell/openshell/$sha\"|" flake.nix
+  rm -f flake.nix.bak
+  # Re-locks only the input whose URL changed.
+  nix flake lock
+fi
 
 "$here/openshell-rev.sh" check
 git diff --stat

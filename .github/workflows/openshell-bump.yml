@@ -45,6 +45,9 @@ jobs:
 
       - uses: oras-project/setup-oras@1d808f7d7f6995cc68b7bf507bfe5c5446e1dc9d # v2.0.0
 
+      # Re-locks the flake's openshell input (nix flake lock). Pushes nothing to Cachix.
+      - uses: ./.github/actions/setup-nix
+
       # rust-toolchain.toml pins the toolchain; only cargo metadata runs.
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install

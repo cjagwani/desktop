@@ -57,8 +57,8 @@ if [ "$old" = "$sha" ]; then
   exit 0
 fi
 "$hack/openshell-bump.sh" "$sha"
-if git diff --name-only | grep -vE '(^|/)Cargo\.(toml|lock)$'; then
-  echo "error: the bump changed the files above besides Cargo.toml and Cargo.lock" >&2
+if git diff --name-only | grep -vE '((^|/)Cargo\.(toml|lock)|^flake\.(nix|lock))$'; then
+  echo "error: the bump changed the files above besides Cargo.toml, Cargo.lock and the flake" >&2
   exit 1
 fi
 git commit --quiet --all --signoff -m "$title" -m "Move the OpenShell pin from $old to $sha."

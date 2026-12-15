@@ -41,6 +41,13 @@ dir=$(dirname "${@: -1}")
 rev=$(grep -v '^#' "$dir/Cargo.toml" | grep -oE '[0-9a-f]{40}' | head -1)
 sed -i.bak -E "s/#[0-9a-f]{40}/#$rev/" "$dir/Cargo.lock" && rm "$dir/Cargo.lock.bak"
 EOF
+# nix flake lock: lock the openshell input at the commit flake.nix names.
+cat >"$tmp/bin/nix" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "flake lock" ] || exit 1
+rev=$(grep -oE 'openshell/[0-9a-f]{40}' flake.nix | sed 's|.*/||')
+printf '{"nodes":{"openshell":{"locked":{"rev":"%s"}}}}\n' "$rev" >flake.lock
+EOF
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB_DIR=$tmp
 
@@ -63,6 +70,8 @@ reset() { # a clone of a fresh bare origin whose main pins $OLD, and no pull req
     printf '[[package]]\nname = "openshell-core"\nsource = "git+https://github.com/ai-openshell/openshell?rev=%s#%s"\n' \
       "$OLD" "$OLD" >"$dir/Cargo.lock"
   done
+  printf '{\n  inputs.openshell.url = "github:ai-openshell/openshell/%s";\n}\n' "$OLD" >flake.nix
+  printf '{"nodes":{"openshell":{"locked":{"rev":"%s"}}}}\n' "$OLD" >flake.lock
   git add -A
   git commit --quiet -m init
   git push --quiet origin main
@@ -82,6 +91,7 @@ reset
 run hack/openshell-bump.sh "$NEW"
 check bump-pins [ "$rc" = 0 -a "$(hack/openshell-rev.sh)" = "$NEW" ]
 check bump-skips-comments grep -q "^# rev = \"$OLD\"" Cargo.toml
+check bump-flake [ "$(jq -r .nodes.openshell.locked.rev flake.lock)" = "$NEW" ]
 run hack/openshell-bump.sh "$NEW"
 check bump-refuses-dirty [ "$rc" = 1 ]
 
@@ -109,12 +119,17 @@ check open-pushes [ "$rc" = 0 -a -n "$head" -a "$(wc -l <"$tmp/prs")" -eq 1 ]
 git fetch --quiet origin
 check open-one-commit [ "$(git rev-list --count "origin/main..$head")" = 1 ]
 check open-signed-off grep -qx 'Signed-off-by: Test <test@example.test>' <(git log -1 --format=%B "$head")
-check open-cargo-only [ "$(git diff --name-only origin/main "$head" | grep -cv 'Cargo\.')" = 0 ]
+check open-pin-files-only [ "$(git diff --name-only origin/main "$head" | grep -cvE 'Cargo\.|^flake\.')" = 0 ]
 run hack/automation/open-openshell-bump-pr.sh "$NEW"
 check open-rerun [ "$rc" = 0 -a "$(wc -l <"$tmp/prs")" -eq 1 -a "$(branch)" = "$head" ]
 : >"$tmp/prs"
 run hack/automation/open-openshell-bump-pr.sh "$NEW"
 check open-branch-without-pr [ "$rc" = 1 -a ! -s "$tmp/prs" ]
+
+reset
+printf '{"nodes":{"openshell":{"locked":{"rev":"%s"}}}}\n' "$NEW" >flake.lock
+run hack/openshell-rev.sh check
+check rev-flake-disagrees [ "$rc" = 1 ]
 
 reset
 run hack/automation/open-openshell-bump-pr.sh "$OLD"
