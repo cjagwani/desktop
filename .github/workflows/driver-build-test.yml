@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       openshell-rev:
-        description: ai-openshell/openshell commit that provides tmachine, the gateway, the conformance suite and the test runner (the driver suites still build against the pinned testkit)
+        description: ai-openshell/openshell commit whose tmachine library (environments, wrappers and test runner) to use instead of the flake's pinned one (the driver suites still build against the pinned testkit)
         required: false
         type: string
       openshell-test-inputs:
@@ -155,9 +155,9 @@ jobs:
           if-no-files-found: error
 
   # The test bundles of the driver suites in tests/suites/drivers, built once per run for the
-  # guest (x86_64 musl) with OpenShell's openshell-test-runner, as OpenShell's build-e2e-bundles
-  # job builds its own. The runner comes from OpenShell at the pinned commit and builds the suites of
-  # the repository it runs in, this one; tests/testkit here gives it testkit-ready.
+  # guest (x86_64 musl) with this repository's openshell-test-runner (OpenShell's runner, wrapped
+  # by its tmachine library with this repository's toolchains), as OpenShell's build-e2e-bundles
+  # job builds its own. tests/testkit here gives it testkit-ready.
   build-suite-bundles:
     name: Driver suite bundles (x86_64-unknown-linux-musl)
     needs: pin
@@ -170,16 +170,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ai-openshell/openshell
-          ref: ${{ needs.pin.outputs.rev }}
-          path: .openshell
-          persist-credentials: false
-
       - uses: ./.github/actions/setup-nix
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Lock the openshell input
+        env:
+          OPENSHELL_REV: ${{ needs.pin.outputs.rev }}
+        run: hack/lock-openshell-input.sh "$OPENSHELL_REV"
 
       - name: Build the bundles
         env:
@@ -189,11 +187,11 @@ jobs:
         run: |
           set -euo pipefail
           # Retry dependency preparation, then build once.
-          nix build --no-link ./.openshell#openshell-test-runner || nix build --no-link ./.openshell#openshell-test-runner
+          nix build --no-link .#openshell-test-runner || nix build --no-link .#openshell-test-runner
           for suite in tests/suites/drivers/*/; do
             family="${suite#tests/suites/}"
             family="${family%/}"
-            nix run ./.openshell#openshell-test-runner -- build \
+            nix run .#openshell-test-runner -- build \
               --family "$family" --out "artifacts/suite-bundles/${family//\//-}"
           done
 

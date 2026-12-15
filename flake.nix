@@ -22,12 +22,18 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # OpenShell's tmachine library, which tests/tmachine builds this repository's
+    # environments and wrappers with. Pinned to the commit the Cargo.toml dependencies
+    # are (hack/openshell-rev.sh checks both). It keeps its own inputs, so the
+    # environments' derivations are OpenShell's and its Cachix has their pieces.
+    openshell.url = "github:ai-openshell/openshell/4fa038dea76676df462a3a7dd1f9a4f11f847a35";
   };
 
   outputs =
     {
       flake-utils,
       nixpkgs,
+      openshell,
       rust-overlay,
       ...
     }:
@@ -92,8 +98,24 @@
             inherit pkgs buildInputs;
           };
         };
+        tmachine = import ./tests/tmachine {
+          pkgs = openshell.inputs.nixpkgs.legacyPackages.${system};
+          tmachine = openshell.lib.${system}.tmachine;
+          inherit rustToolchain toolchains;
+        };
       in
       {
+        packages = {
+          tmachine = tmachine.tmachine;
+          openshell-test-runner = tmachine.testRunner;
+          openshell-test-runner-prebuilt = tmachine.testRunnerPrebuilt;
+          # Only reads the matrix file, without the VM tools.
+          openshell-test-matrix = openshell.packages.${system}.openshell-test-matrix;
+        };
+
+        # Each environment's boot files, which the wrappers build on demand
+        # (`nix build .#tmachine-envs.<environment>`).
+        legacyPackages.tmachine-envs = tmachine.environments;
 
         devShells.default = pkgs.mkShellNoCC {
           packages = [ rustToolchain ] ++ devShellPackages;

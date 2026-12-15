@@ -29,6 +29,9 @@ built here replacing the ones in OpenShell's packaged gateway: the Docker driver
 
 Nothing from OpenShell is built here. The gateway packages, the runtime images and
 `openshell-conformance` come from OpenShell's published test-inputs bundle
-(`ghcr.io/ai-openshell/openshell/test-inputs:<sha>`, which does not expire), and tmachine is checked
-out at the same commit. That commit is the one the drivers build against, read from `Cargo.toml` by
-`hack/openshell-rev.sh`; see [OpenShell versions](CONTRIBUTING.md#openshell-versions).
+(`ghcr.io/ai-openshell/openshell/test-inputs:<sha>`, which does not expire). The tmachine
+environments the suites run in are this repository's (`tests/tmachine`), built in its flake with
+OpenShell's tmachine library from the flake's `openshell` input at the same commit; see
+[tmachine environments](CONTRIBUTING.md#tmachine-environments). That commit is the one the drivers
+build against, read by `hack/openshell-rev.sh`; see
+[OpenShell versions](CONTRIBUTING.md#openshell-versions).

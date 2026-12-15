@@ -39,18 +39,20 @@ OpenShell git dependencies, which must be a full commit SHA, in:
 - the root `Cargo.toml`, and its `Cargo.lock`;
 - every `Cargo.toml` under `tests/` (the workspace roots and members such as
   `tests/suites/drivers/podman/userns`) and the `Cargo.lock` of each test workspace
-  (`tests/suites/drivers/*` and `tests/testkit`).
+  (`tests/suites/drivers/*` and `tests/testkit`);
+- the flake's `openshell` input (the tmachine library) in `flake.nix`, and its `flake.lock`.
 
 Nothing else holds the commit. The Driver Build and Test workflow reads it with
-`hack/openshell-rev.sh` and uses it for tmachine, the gateway and the conformance suite, and for
-OpenShell's published test-inputs bundle (`ghcr.io/ai-openshell/openshell/test-inputs:<sha>`). The
-`OpenShell pins` check in `ci.yml` fails unless every manifest and lockfile names the same commit.
-`mise run openshell:rev` prints it.
+`hack/openshell-rev.sh` and uses it for OpenShell's published test-inputs bundle
+(`ghcr.io/ai-openshell/openshell/test-inputs:<sha>`), which holds the gateway and the conformance
+suite. The `OpenShell pins` check in `ci.yml` fails unless every manifest and lockfile names the
+same commit. `mise run openshell:rev` prints it.
 
 To update it, pick a commit of OpenShell's main, preferably a release tag's, that has a published
 test-inputs bundle (if there is none, ask for one in OpenShell). Then run the **OpenShell Pin
 Bump** workflow with its full SHA, which opens the pull request, or locally run
-`mise run openshell:bump -- <sha>` and `mise run ci` and open it yourself. Reading the bundle needs
+`mise run openshell:bump -- <sha>` (it needs `nix` for the flake's lock) and `mise run ci` and
+open it yourself. Reading the bundle needs
 `read:packages` (`GHCR_TOKEN`, or your `gh` login); the script exits 3 when there is no bundle and 4
 when the token can't read it.
 
@@ -65,9 +67,38 @@ Setup of the workflow, once, by a repository admin:
 4. A first run with `dry-run` checked.
 
 A manual run of Driver Build and Test can override the commit (`openshell-rev`) and the bundle
-(`openshell-test-inputs`) to try another gateway, tmachine and test runner without moving the pin.
-The override doesn't reach the suites, which still build against the testkit at the pinned commit;
-to test them against another commit, move the pin.
+(`openshell-test-inputs`) to try another gateway, tmachine library and test runner without moving
+the pin: `hack/lock-openshell-input.sh` locks the flake's `openshell` input to that commit for the
+run. The override doesn't reach the suites, which still build against the testkit at the pinned
+commit; to test them against another commit, move the pin.
+
+## tmachine environments
+
+The suites run in tmachine VMs. `tests/tmachine/default.nix` defines every environment
+`tests/suites/ci-matrix.yaml` names, and the `tmachine` and `openshell-test-runner` wrappers, with
+OpenShell's tmachine library (`openshell.lib.<system>.tmachine`; see "Using tmachine from another
+repository" in OpenShell's `tests/tmachine/README.md`). The bases (Ubuntu with Docker, Fedora with
+rootful or rootless Podman), the installers (`binaries`, `none`) and the testsuites stay in
+OpenShell; the features this repository's environments add are under `tests/tmachine/features`,
+copied from OpenShell's. The flake exposes the environments as `legacyPackages.<system>.tmachine-envs`.
+
+Each environment is built exactly as OpenShell builds the one of the same name, so its derivation is
+OpenShell's and its layers come from OpenShell's Cachix; only the disk is assembled locally. Keep it
+that way: check a change with
+
+```shell
+nix eval --raw .#tmachine-envs.<environment>.drvPath
+nix eval --raw github:ai-openshell/openshell/$(hack/openshell-rev.sh)#tmachine-envs.<environment>.drvPath
+```
+
+To run a suite locally, stage the inputs under `artifacts/` (or point `TMACHINE_ARTIFACTS` at them)
+as `prepare-inputs` in `driver-build-test.yml` does, then for example:
+
+```shell
+nix run .#tmachine -- test ubuntu-docker-rootful-additional-ca none boot
+nix run .#openshell-test-runner -- run --matrix tests/suites/ci-matrix.yaml \
+  --suite drivers/docker --environment ubuntu-docker-rootful-additional-ca --installer binaries
+```
 
 ## History
 

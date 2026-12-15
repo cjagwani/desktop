@@ -2,7 +2,8 @@
 
 # Desktop's suites run against openshelld, built here and installed as the
 # gateway by the binaries installer, with the Docker and Podman drivers linked
-# in. Environments and installers come from the pinned OpenShell checkout.
+# in. The environments are this repository's (tests/tmachine); the installers
+# come from OpenShell's tmachine library at the pinned commit.
 installers:
   binaries: {}
 
