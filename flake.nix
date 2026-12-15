@@ -26,7 +26,7 @@
     # environments and wrappers with. Pinned to the commit the Cargo.toml dependencies
     # are (hack/openshell-rev.sh checks both). It keeps its own inputs, so the
     # environments' derivations are OpenShell's and its Cachix has their pieces.
-    openshell.url = "github:ai-openshell/openshell/4fa038dea76676df462a3a7dd1f9a4f11f847a35";
+    openshell.url = "github:ai-openshell/openshell/e8a6b954cb96dcef771122daf983b1fba79d4517";
   };
 
   outputs =
