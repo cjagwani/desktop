@@ -23,8 +23,8 @@ path = "tests/lifecycle.rs"
 harness = false
 
 [dependencies]
-container-engine-support = { git = "https://github.com/ai-openshell/openshell", rev = "d8707611f8b611f9af376b3cd557d0cbbe03493e" }
-openshell-testkit = { git = "https://github.com/ai-openshell/openshell", rev = "d8707611f8b611f9af376b3cd557d0cbbe03493e" }
+container-engine-support = { git = "https://github.com/ai-openshell/openshell" }
+openshell-testkit = { git = "https://github.com/ai-openshell/openshell" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
